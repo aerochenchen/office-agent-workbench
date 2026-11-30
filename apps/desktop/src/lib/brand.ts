@@ -21,4 +21,5 @@ export const OSS_CREDITS: ReadonlyArray<{ name: string; license: string }> = [
   { name: "React", license: "MIT" },
   { name: "FastAPI", license: "MIT" },
   { name: "OpenAI SDK", license: "Apache-2.0" },
+  { name: "MCP Python SDK", license: "MIT" },
 ];

@@ -19,6 +19,7 @@ class AppConfig:
     deployment_profile: str = PROFILE_STANDARD
     allow_workspace_scripts: bool = False
     require_script_sandbox: bool = False
+    use_wenda_tong: bool = True
 
     def resolved_profile(self) -> str:
         return resolve_deployment_profile(self.deployment_profile)

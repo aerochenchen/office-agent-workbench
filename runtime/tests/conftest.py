@@ -38,9 +38,11 @@ TestClient.stream = _stream_with_test_token  # type: ignore[method-assign]
 
 
 @pytest.fixture(autouse=True)
-def _clear_deployment_env(monkeypatch: pytest.MonkeyPatch) -> None:
+def _clear_deployment_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv("OFFICE_AGENT_DEPLOYMENT", raising=False)
     monkeypatch.delenv("OFFICE_AGENT_BUNDLED", raising=False)
     monkeypatch.delenv("OFFICE_AGENT_TEST_OMIT_AUTH", raising=False)
+    # Don't let a real 问答通 on this machine change chat tests.
+    monkeypatch.setenv("WENDA_TONG_DATA", str(tmp_path / "wenda-tong-absent"))
     if not os.environ.get("OFFICE_AGENT_API_TOKEN", "").strip():
         monkeypatch.setenv("OFFICE_AGENT_API_TOKEN", _TEST_API_TOKEN)

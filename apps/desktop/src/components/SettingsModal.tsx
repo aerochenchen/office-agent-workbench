@@ -15,7 +15,10 @@ import type {
   MemorySnapshot,
   PermissionMode,
   RuntimeConfig,
+  WendaState,
 } from "../lib/types";
+import { runtimeClient } from "../lib/runtimeClient";
+import { WENDA_SWITCH_OFF, wendaStatusText } from "../lib/wendaStatus";
 import { openHttpsUrl, readOssNoticeText } from "../lib/tauri";
 import {
   applyUiFontScale,
@@ -114,6 +117,8 @@ export default function SettingsModal({
   const [allowWorkspaceScripts, setAllowWorkspaceScripts] = useState(
     Boolean(initial.allow_workspace_scripts),
   );
+  const [useWendaTong, setUseWendaTong] = useState(initial.use_wenda_tong !== false);
+  const [wendaState, setWendaState] = useState<WendaState>("absent");
   const [fontScale, setFontScale] = useState<UiFontScale>(() => readUiFontScale());
   const [uiTheme, setUiTheme] = useState<UiTheme>(() => readUiTheme());
   const [saving, setSaving] = useState(false);
@@ -140,6 +145,7 @@ export default function SettingsModal({
       setModelPreset(resolveModelPreset(initial.model, initial.deployment_profile === "local"));
       setPermissionMode(initial.permission_mode ?? "standard");
       setAllowWorkspaceScripts(Boolean(initial.allow_workspace_scripts));
+      setUseWendaTong(initial.use_wenda_tong !== false);
       setFontScale(readUiFontScale());
       setUiTheme(readUiTheme());
       setError(null);
@@ -148,6 +154,24 @@ export default function SettingsModal({
       setStudioLinkError(null);
     }
   }, [open, initial, initialTab]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    runtimeClient
+      .getWendaCompanion()
+      .then((status) => {
+        if (!cancelled && (status.state === "ready" || status.state === "stopped" || status.state === "absent")) {
+          setWendaState(status.state);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setWendaState("absent");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   const editable = tab === "appearance" || tab === "model" || tab === "permission";
   const viewingNotice = noticeText !== null;
@@ -277,6 +301,7 @@ export default function SettingsModal({
         model: model.trim(),
         permission_mode: permissionMode,
         allow_workspace_scripts: allowWorkspaceScripts,
+        use_wenda_tong: useWendaTong,
       };
       const trimmedKey = apiKey.trim();
       if (trimmedKey) {
@@ -479,6 +504,18 @@ export default function SettingsModal({
                     onChange={(e) => setAllowWorkspaceScripts(e.currentTarget.checked)}
                   />
                 </label>
+                <label className="field field--checkbox">
+                  <span className="field-label">使用问答通</span>
+                  <input
+                    type="checkbox"
+                    checked={useWendaTong}
+                    onChange={(e) => setUseWendaTong(e.currentTarget.checked)}
+                  />
+                </label>
+                <p className="settings-permission-hint">{wendaStatusText(wendaState)}</p>
+                {useWendaTong ? null : (
+                  <p className="settings-permission-hint">{WENDA_SWITCH_OFF}</p>
+                )}
               </section>
             )}
 

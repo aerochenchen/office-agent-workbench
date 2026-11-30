@@ -6,6 +6,7 @@ import type {
   PermissionRequestEvent,
   RuntimeConfig,
   SessionMeta,
+  WendaCompanion,
   SessionUiMessage,
   SkillErrorDetail,
   SkillInspectResult,
@@ -601,6 +602,10 @@ export const runtimeClient = {
       method: "POST",
       body: JSON.stringify(partial),
     });
+  },
+
+  getWendaCompanion(): Promise<WendaCompanion> {
+    return request("/companion/wenda", { timeoutMs: 5_000 });
   },
 
   resolvePermission(requestId: string, allow: boolean): Promise<{ ok: boolean }> {

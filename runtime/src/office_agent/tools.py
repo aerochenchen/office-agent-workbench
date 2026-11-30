@@ -13,6 +13,7 @@ from pathlib import Path
 
 from office_agent.audit import AuditLog
 from office_agent.doc_io import extract_file
+from office_agent.mcp_client import WENDA_PREFIX, WendaLink, call_wenda
 from office_agent.paths import app_data_dir
 from office_agent.plan_store import (
     PLAN_HTML_REL,
@@ -229,10 +230,23 @@ def _load_look_bytes(
     raise ValueError("只能查看 PNG、JPG、WEBP，或 Word、PDF、PPT 中的图")
 
 
+def _wenda_audit_args(args: dict) -> dict:
+    """Keep the query shape; never persist retrieved library text or a token."""
+    safe: dict = {}
+    for key, value in dict(args or {}).items():
+        if key in {"token", "authorization", "api_key", "content", "text"}:
+            continue
+        if isinstance(value, str) and len(value) > 200:
+            safe[key] = value[:200]
+        else:
+            safe[key] = value
+    return safe
+
+
 class ToolExecutor:
     def __init__(
         self,
-        workspace: Workspace,
+        workspace: Workspace | None,
         skills: SkillRegistry,
         *,
         permission_mode: str = "standard",
@@ -245,8 +259,10 @@ class ToolExecutor:
         allow_workspace_scripts: bool = False,
         require_script_sandbox: bool = False,
         destination_host: str = "",
+        wenda_link: WendaLink | None = None,
     ) -> None:
         self.workspace = workspace
+        self.wenda_link = wenda_link if wenda_link is not None and wenda_link.state == "ready" else None
         self.skills = skills
         self.permission_mode = permission_mode
         self.audit = audit
@@ -271,7 +287,18 @@ class ToolExecutor:
         self.looks_used = 0
         self.block_looks = False
 
+    def wenda_schemas(self) -> list[dict]:
+        if self.wenda_link is None:
+            return []
+        return self.wenda_link.schemas()
+
     def execute(self, name: str, args: dict) -> dict:
+        if name.startswith(WENDA_PREFIX):
+            return self._wenda_call(name, args)
+        if self.workspace is None:
+            result = {"ok": False, "error": "请先打开文件夹"}
+            self._audit(name, args, False, result["error"])
+            return result
         handlers = {
             "workspace_list": self._workspace_list,
             "workspace_read": self._workspace_read,
@@ -336,6 +363,19 @@ class ToolExecutor:
             result = {"ok": False, "error": f"tool failed: {e}"}
             self._audit(name, args, False, str(e)[:500])
             return result
+
+    def _wenda_call(self, name: str, args: dict) -> dict:
+        """开关打开即授权，不走逐次确认。审计不记令牌和资料正文。"""
+        link = self.wenda_link
+        remote = link.remote_name(name) if link is not None else None
+        if not remote:
+            result = {"ok": False, "error": "问答通没有这个工具"}
+            self._audit(name, _wenda_audit_args(args), False, result["error"])
+            return result
+        result = call_wenda(remote, args)
+        detail = "" if result.get("ok") else str(result.get("error") or "")[:200]
+        self._audit(name, _wenda_audit_args(args), bool(result.get("ok")), detail)
+        return result
 
     def _skill_meta_for(self, skill_id: str):
         for meta in self.skills.scan():

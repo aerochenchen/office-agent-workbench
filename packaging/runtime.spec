@@ -78,6 +78,9 @@ for pkg in (
     "cv2",
     "omegaconf",
     "matplotlib",
+    "mcp",
+    "mcp_types",
+    "httpx2",
 ):
     try:
         d, b, h = collect_all(pkg)

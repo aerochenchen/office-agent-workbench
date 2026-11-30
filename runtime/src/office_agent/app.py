@@ -37,6 +37,7 @@ from office_agent.deployment import (
 from office_agent.diagnostic import configure as diagnostic_configure
 from office_agent.diagnostic import emit as diag_emit
 from office_agent.gateway import GatewayError, ModelGateway
+from office_agent.mcp_client import probe_wenda, wenda_for_chat
 from office_agent.memory_reflect import run_reflection
 from office_agent.memory_store import MemoryStore
 from office_agent.paths import app_data_dir, write_private_text
@@ -150,6 +151,9 @@ def load_config() -> AppConfig:
     if profile == PROFILE_LOCAL and permission_mode == "standard" and "permission_mode" not in data:
         permission_mode = "cautious"
     raw_key = str(data.get("api_key", DEFAULT_CONFIG.api_key))
+    use_wenda = data.get("use_wenda_tong", DEFAULT_CONFIG.use_wenda_tong)
+    if not isinstance(use_wenda, bool):
+        use_wenda = DEFAULT_CONFIG.use_wenda_tong
     cfg = AppConfig(
         api_base=api_base,
         api_key=unseal_secret(raw_key),
@@ -160,6 +164,7 @@ def load_config() -> AppConfig:
         deployment_profile=profile,
         allow_workspace_scripts=allow_scripts,
         require_script_sandbox=require_sandbox,
+        use_wenda_tong=use_wenda,
     )
     if raw_key and not raw_key.startswith(SEAL_PREFIX):
         try:
@@ -180,6 +185,7 @@ def save_config(cfg: AppConfig) -> None:
         "deployment_profile": cfg.resolved_profile(),
         "allow_workspace_scripts": cfg.allow_workspace_scripts,
         "require_script_sandbox": cfg.require_script_sandbox,
+        "use_wenda_tong": cfg.use_wenda_tong,
     }
     write_private_text(_config_path(), json.dumps(payload, ensure_ascii=False, indent=2))
 
@@ -247,6 +253,7 @@ class ConfigBody(BaseModel):
     model: str | None = None
     permission_mode: str | None = None
     allow_workspace_scripts: bool | None = None
+    use_wenda_tong: bool | None = None
 
 
 class ChatBody(BaseModel):
@@ -364,7 +371,14 @@ def create_app(state: ProcessState | None = None) -> FastAPI:
             "deployment_profile": cfg.resolved_profile(),
             "allow_workspace_scripts": cfg.allow_workspace_scripts,
             "require_script_sandbox": cfg.require_script_sandbox,
+            "use_wenda_tong": cfg.use_wenda_tong,
         }
+
+    @app.get("/companion/wenda")
+    def companion_wenda() -> dict[str, Any]:
+        """Status only. The token stays in 问答通's data directory."""
+        link = probe_wenda()
+        return {"enabled": bool(office.config.use_wenda_tong), "state": link.state}
 
     @app.post("/workspace/open")
     def workspace_open(body: OpenWorkspaceBody) -> dict[str, Any]:
@@ -612,6 +626,7 @@ def create_app(state: ProcessState | None = None) -> FastAPI:
             "model": cfg.model,
             "permission_mode": cfg.permission_mode,
             "allow_workspace_scripts": cfg.allow_workspace_scripts,
+            "use_wenda_tong": cfg.use_wenda_tong,
         }
 
         local = cfg.resolved_profile() == PROFILE_LOCAL
@@ -659,6 +674,8 @@ def create_app(state: ProcessState | None = None) -> FastAPI:
             cfg.permission_mode = permission_mode
         if body.allow_workspace_scripts is not None:
             cfg.allow_workspace_scripts = bool(body.allow_workspace_scripts)
+        if body.use_wenda_tong is not None:
+            cfg.use_wenda_tong = bool(body.use_wenda_tong)
         if local:
             cfg.require_script_sandbox = True
 
@@ -684,6 +701,7 @@ def create_app(state: ProcessState | None = None) -> FastAPI:
             old["allow_workspace_scripts"],
             cfg.allow_workspace_scripts,
         )
+        _note("use_wenda_tong", old["use_wenda_tong"], cfg.use_wenda_tong)
 
         if keys:
             office.audit.record_event(
@@ -761,6 +779,7 @@ def create_app(state: ProcessState | None = None) -> FastAPI:
         int,
         list[dict[str, Any]],
         str,
+        str,
     ]:
         # Sidecar restarts drop in-memory workspace; recover from session path.
         if office.workspace is None and body.session_id:
@@ -774,6 +793,7 @@ def create_app(state: ProcessState | None = None) -> FastAPI:
                     raise HTTPException(status_code=400, detail=str(e)) from e
 
         onboarding = office.workspace is None
+        wenda = wenda_for_chat(bool(office.config.use_wenda_tong))
         if onboarding:
             if body.attached_paths:
                 raise HTTPException(
@@ -791,15 +811,27 @@ def create_app(state: ProcessState | None = None) -> FastAPI:
                 _record_gateway_error(e)
                 raise HTTPException(status_code=400, detail=str(e)) from e
             history = office.sessions.get_messages(session_id)
+            wenda_tools = None
+            if wenda.state == "ready":
+                wenda_tools = ToolExecutor(
+                    None,
+                    office.registry,
+                    permission_mode=office.config.permission_mode,
+                    audit=office.audit,
+                    turn_id=turn_id,
+                    session_id=session_id,
+                    wenda_link=wenda,
+                )
             return (
                 session_id,
                 gateway,
-                None,
+                wenda_tools,
                 [],
                 [],
                 office.config.max_tool_steps,
                 history,
                 "",
+                wenda.state,
             )
 
         ws = office.require_workspace()
@@ -835,6 +867,7 @@ def create_app(state: ProcessState | None = None) -> FastAPI:
             require_script_sandbox=office.config.require_script_sandbox
             or office.config.resolved_profile() == PROFILE_LOCAL,
             destination_host=model_host_from_api_base(office.config.api_base),
+            wenda_link=wenda,
         )
         catalog = office.registry.enabled_catalog()
         history = office.sessions.get_messages(session_id)
@@ -848,6 +881,7 @@ def create_app(state: ProcessState | None = None) -> FastAPI:
             office.config.max_tool_steps,
             history,
             memory_digest,
+            wenda.state,
         )
 
     def _run_post_turn_memory(
@@ -913,7 +947,9 @@ def create_app(state: ProcessState | None = None) -> FastAPI:
             max_steps,
             history,
             memory_digest,
+            wenda_state,
         ) = _prepare_chat(body)
+        onboarding = office.workspace is None
         message = body.message
         started = time.monotonic()
         diag_emit("chat_started", session_id=session_id)
@@ -932,8 +968,9 @@ def create_app(state: ProcessState | None = None) -> FastAPI:
                 catalog,
                 max_steps,
                 history=history,
-                onboarding=tools is None,
+                onboarding=onboarding,
                 memory_digest=memory_digest,
+                wenda_state=wenda_state,
             )
 
         status = "ok"
@@ -978,7 +1015,7 @@ def create_app(state: ProcessState | None = None) -> FastAPI:
                         gateway=gateway,
                         message=message,
                         result=result,
-                        onboarding=tools is None,
+                        onboarding=onboarding,
                         session_id=session_id,
                     )
                 )
@@ -1012,7 +1049,9 @@ def create_app(state: ProcessState | None = None) -> FastAPI:
             max_steps,
             history,
             memory_digest,
+            wenda_state,
         ) = _prepare_chat(body, interactive=True, turn_id=prepared_turn_id)
+        onboarding = office.workspace is None
         message = body.message
         turn_id = tools.turn_id if tools is not None else prepared_turn_id
         event_q: queue.Queue[tuple[str, dict[str, Any]] | None] = queue.Queue()
@@ -1097,8 +1136,9 @@ def create_app(state: ProcessState | None = None) -> FastAPI:
                     on_event=on_event,
                     cancel=cancel_token,
                     turn_id=turn_id,
-                    onboarding=tools is None,
+                    onboarding=onboarding,
                     memory_digest=memory_digest,
+                    wenda_state=wenda_state,
                 )
                 steps = len(result.tool_events)
                 status = _chat_status_from_tool_events(result.tool_events, base=status)
@@ -1130,7 +1170,7 @@ def create_app(state: ProcessState | None = None) -> FastAPI:
                         gateway=gateway,
                         message=message,
                         result=result,
-                        onboarding=tools is None,
+                        onboarding=onboarding,
                         cancelled=cancelled,
                         session_id=session_id,
                         turn_id=turn_id,

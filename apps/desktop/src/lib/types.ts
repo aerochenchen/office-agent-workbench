@@ -200,6 +200,15 @@ export interface RuntimeConfig {
   deployment_profile?: DeploymentProfile;
   allow_workspace_scripts?: boolean;
   require_script_sandbox?: boolean;
+  /** 使用本机问答通。缺省为开。 */
+  use_wenda_tong?: boolean;
+}
+
+export type WendaState = "absent" | "stopped" | "ready";
+
+export interface WendaCompanion {
+  enabled: boolean;
+  state: WendaState;
 }
 
 export interface PermissionRequestEvent {

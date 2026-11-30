@@ -61,6 +61,7 @@ const DEFAULT_CONFIG: RuntimeConfig = {
   permission_mode: "standard",
   deployment_profile: "standard",
   allow_workspace_scripts: false,
+  use_wenda_tong: true,
 };
 
 let messageSeq = 0;
