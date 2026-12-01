@@ -1,3 +1,16 @@
+/* 设置比对话窄一截，避免输入框被拉到主界面那么宽。
+   说明文字不再被 margin-top: auto 顶到底部，保存/关闭始终跟在内容后面。 */
+.flat-page--settings .flat-page-column {
+  width: min(520px, 100%);
+  margin-left: 0;
+  margin-right: auto;
+  flex: 0 0 auto;
+}
+
+.flat-page--settings .flat-page-note {
+  margin-top: 0;
+}
+
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -260,6 +273,41 @@
   font-size: var(--font-size-xs);
   color: var(--ink-2);
   line-height: 1.6;
+}
+
+.connection-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.connection-lamp {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ink-2);
+  flex-shrink: 0;
+}
+
+.connection-lamp--ready {
+  background: var(--status-ok);
+  box-shadow: 0 0 0 3px var(--accent-teal-soft);
+}
+
+.connection-lamp--wait {
+  background: var(--status-warn);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-warn) 22%, transparent);
+}
+
+.connection-lamp--off {
+  background: var(--ink-2);
+}
+
+.connection-status-label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--ink-0);
 }
 
 .settings-about {

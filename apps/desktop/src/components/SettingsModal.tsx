@@ -18,7 +18,7 @@ import type {
   WendaState,
 } from "../lib/types";
 import { runtimeClient } from "../lib/runtimeClient";
-import { WENDA_SWITCH_OFF, wendaStatusText } from "../lib/wendaStatus";
+import { WENDA_SWITCH_OFF, wendaLamp, wendaStatusText } from "../lib/wendaStatus";
 import { openHttpsUrl, readOssNoticeText } from "../lib/tauri";
 import {
   applyUiFontScale,
@@ -41,6 +41,7 @@ export type SettingsTab =
   | "model"
   | "memory"
   | "permission"
+  | "connection"
   | "guide"
   | "about";
 
@@ -65,6 +66,7 @@ const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTab; label: string }> = [
   { id: "appearance", label: "外观" },
   { id: "memory", label: "记忆" },
   { id: "permission", label: "安全" },
+  { id: "connection", label: "连接" },
   { id: "guide", label: "说明" },
   { id: "about", label: "关于" },
 ];
@@ -173,7 +175,8 @@ export default function SettingsModal({
     };
   }, [open]);
 
-  const editable = tab === "appearance" || tab === "model" || tab === "permission";
+  const editable =
+    tab === "appearance" || tab === "model" || tab === "permission" || tab === "connection";
   const viewingNotice = noticeText !== null;
 
   const permissionModeOptions = PERMISSION_MODE_OPTIONS;
@@ -215,6 +218,14 @@ export default function SettingsModal({
           : "默认关闭：助手不能自写自跑工作区脚本，复杂自动化会弱一些。技能功能不受影响。",
       ].filter(Boolean);
     }
+    if (tab === "connection") {
+      return [
+        "打开问答通后，文书通可以检索已入库资料。结果带页码或节，数据留在本机。",
+        useWendaTong
+          ? "灯亮表示已经可以检索。未安装或未打开时，文书通照常办文。"
+          : "已关闭。文书通不会检索问答通，办文不受影响。",
+      ];
+    }
     return [];
   }, [
     allowWorkspaceScripts,
@@ -225,7 +236,10 @@ export default function SettingsModal({
     permissionHint,
     tab,
     uiTheme,
+    useWendaTong,
   ]);
+
+  const lamp = wendaLamp(wendaState, useWendaTong);
 
   if (!open) return null;
 
@@ -318,7 +332,7 @@ export default function SettingsModal({
   }
 
   return (
-    <section className="flat-page" aria-label="设置">
+    <section className="flat-page flat-page--settings" aria-label="设置">
       <div className="flat-page-column">
         <header className="flat-page-toolbar">
           <h1 className="flat-page-title">{viewingNotice ? "开源许可" : "设置"}</h1>
@@ -504,18 +518,32 @@ export default function SettingsModal({
                     onChange={(e) => setAllowWorkspaceScripts(e.currentTarget.checked)}
                   />
                 </label>
+              </section>
+            )}
+
+            {tab === "connection" && (
+              <section className="settings-section" aria-labelledby="settings-connection-title">
+                <h3 id="settings-connection-title" className="settings-section-title">
+                  连接
+                </h3>
+                <div className="connection-status" role="status">
+                  <span
+                    className={`connection-lamp connection-lamp--${lamp.tone}`}
+                    aria-hidden="true"
+                  />
+                  <span className="connection-status-label">{lamp.label}</span>
+                </div>
                 <label className="field field--checkbox">
-                  <span className="field-label">使用问答通</span>
+                  <span className="field-label">连接问答通</span>
                   <input
                     type="checkbox"
                     checked={useWendaTong}
                     onChange={(e) => setUseWendaTong(e.currentTarget.checked)}
                   />
                 </label>
-                <p className="settings-permission-hint">{wendaStatusText(wendaState)}</p>
-                {useWendaTong ? null : (
-                  <p className="settings-permission-hint">{WENDA_SWITCH_OFF}</p>
-                )}
+                <p className="settings-permission-hint">
+                  {useWendaTong ? wendaStatusText(wendaState) : WENDA_SWITCH_OFF}
+                </p>
               </section>
             )}
 
