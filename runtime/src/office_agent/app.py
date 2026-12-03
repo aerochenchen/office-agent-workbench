@@ -222,13 +222,15 @@ class ProcessState:
         return self.workspace
 
     def maybe_localize_skill(self, meta: Any) -> Any:
-        """Translate UI fields into installed SKILL.md when needed; never raises."""
+        """Fill Chinese UI fields in app state when needed. Never rewrites SKILL.md."""
         if not needs_zh_display(meta):
             return meta
         if meta.id in self.zh_locale_tried:
             return meta
         self.zh_locale_tried.add(meta.id)
-        return try_localize_installed_skill(meta, self.gateway_factory, self.config)
+        return try_localize_installed_skill(
+            meta, self.gateway_factory, self.config, self.registry
+        )
 
 
 class OpenWorkspaceBody(BaseModel):

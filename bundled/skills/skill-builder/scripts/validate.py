@@ -36,8 +36,9 @@ from skill_common import (  # noqa: E402
 
 ALLOWED_TIERS = {"light", "heavy"}
 ALLOWED_PERMISSIONS = {"workspace_read", "workspace_write", "run_python"}
-REQUIRED_FIELDS = ("name", "display_name", "description", "version", "tier")
-MAX_DESCRIPTION_CHARS = 60
+# Portable Agent Skill fields. version/tier/permissions stay optional 文书通 extensions.
+REQUIRED_FIELDS = ("name", "description")
+MAX_DESCRIPTION_CHARS = 1024
 MAX_BODY_CHARS = 8000
 MAX_FILE_BYTES = 2 * 1024 * 1024
 SMOKE_SCRIPT_NAME = "smoke_pipeline.py"
@@ -122,8 +123,11 @@ def _check_frontmatter(data: dict[str, Any], skill_id: str) -> tuple[list[str], 
         if not str(data.get(field) or "").strip():
             errors.append(f"frontmatter 缺少必填字段 {field}")
 
-    if not SKILL_ID_RE.match(skill_id):
-        errors.append(f"目录名 {skill_id!r} 不合法：需匹配 ^[a-z0-9][a-z0-9-]{{1,39}}$（小写 ASCII + 连字符）")
+    if not SKILL_ID_RE.match(skill_id) or not 1 <= len(skill_id) <= 64:
+        errors.append(
+            f"目录名 {skill_id!r} 不合法：需为 1–64 位小写字母、数字和单个连字符"
+            "（不能以连字符开头或结尾）"
+        )
 
     name = str(data.get("name") or "").strip()
     if name and name != skill_id:
@@ -150,8 +154,11 @@ def _check_frontmatter(data: dict[str, Any], skill_id: str) -> tuple[list[str], 
     description = str(data.get("description") or "").strip()
     if len(description) > MAX_DESCRIPTION_CHARS:
         warnings.append(
-            f"description {len(description)} 字，超过 {MAX_DESCRIPTION_CHARS} 字；"
-            "它每轮对话都会注入上下文，细节应放正文"
+            f"description {len(description)} 字，超过通用 Skill 上限 {MAX_DESCRIPTION_CHARS} 字"
+        )
+    if data.get("display_name"):
+        warnings.append(
+            "不必在技能包里写 display_name。中文名和精简简介由文书通在安装时生成，导出时会去掉该字段"
         )
     if not data.get("trigger_phrases"):
         warnings.append("建议补 trigger_phrases，便于日后回看该技能应被什么话触发")

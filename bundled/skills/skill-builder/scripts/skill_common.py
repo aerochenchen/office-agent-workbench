@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n(.*)$", re.DOTALL)
-SKILL_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
+# Agent Skills name: 1–64 chars, lowercase letters, digits, interior single hyphens.
+SKILL_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
 
 DRAFT_ROOT = Path(".office-agent") / "work" / "skill-draft"

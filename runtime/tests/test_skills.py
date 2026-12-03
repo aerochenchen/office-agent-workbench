@@ -192,14 +192,14 @@ def test_install_rejects_invalid_package(tmp_path: Path, monkeypatch):
     src = tmp_path / "pkg" / "bad-pkg"
     src.mkdir(parents=True)
     (src / "SKILL.md").write_text(
-        "---\nname: bad-pkg\ndescription: d\ntier: light\n---\n\n# missing version\n",
+        "---\nname: bad-pkg\ntier: light\n---\n\n# missing description\n",
         encoding="utf-8",
     )
     with pytest.raises(SkillError) as ei:
         SkillRegistry().install_dir(src)
     assert ei.value.validation is not None
     assert ei.value.validation["ok"] is False
-    assert any("version" in e for e in ei.value.validation["errors"])
+    assert any("description" in e for e in ei.value.validation["errors"])
     assert not (tmp_path / "skills" / "bad-pkg").exists()
 
 

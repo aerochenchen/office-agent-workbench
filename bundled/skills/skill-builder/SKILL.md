@@ -37,7 +37,7 @@ required_tools: python-docx
   SKILL.md
   scripts/*.py
   references/*.md
-工作成果/<中文名>-<skill-id>.zip                # 仅在用户要分享时产出
+工作成果/<skill-id>.zip                         # 仅在用户要分享时产出，通用 Skill 包
 ```
 
 规范细则见 `references/skill-md-spec.md`（frontmatter 字段、命名、正文章节）与 `references/script-conventions.md`（脚本 CLI 约定、可用依赖、硬禁项）。**起草前必须先读这两份**。
@@ -78,7 +78,7 @@ required_tools: python-docx
 
 1. `read_skill(skill_id=skill-builder, file=references/skill-md-spec.md)` 和 `file=references/script-conventions.md`
 2. `read_skill(skill_id=skill-builder, file=templates/SKILL.md.tmpl)` 取模板
-3. 定 id：纯小写 ASCII + 连字符，如 `weekly-report-digest`；`display_name` 用 4～10 字中文
+3. 定 id：小写字母、数字和连字符，1–64 位，如 `weekly-report-digest`，并与目录名写成同一个 `name`。不要写 `display_name`；中文名和精简简介由文书通在安装后自己生成
 4. `workspace_write` 写 `.office-agent/work/skill-draft/<skill-id>/SKILL.md`
 5. 需要脚本时，`read_skill(file=templates/script.py.tmpl)` 取骨架，写到同目录 `scripts/` 下
 
@@ -142,7 +142,7 @@ run_skill_script
   args: [<skill-id>, --zip]
 ```
 
-产出 `工作成果/<中文名>-<skill-id>.zip`。告诉用户：同事在技能面板点「导入技能」→「zip / md 文件」选这个包即可。
+产出 `工作成果/<skill-id>.zip`。包内是通用 Skill（`name` + `description` 的 `SKILL.md`，以及 scripts、references）。告诉用户：文书通里点「导入技能」选这个 zip；其他支持 SKILL.md 的智能体也可以直接装。中文名不在包里。
 
 ---
 
@@ -163,8 +163,8 @@ run_skill_script
 ## 硬规则
 
 - **不要把一次性任务做成技能**。Step 0 的三问是闸门，不是形式。
-- **description 只写"何时启用 + 产出什么"，≤60 字**。它每轮对话都进上下文；步骤细节写正文。
-- **`name` 必须与目录名逐字相同**。技能 id 取自目录名，不一致会导致 UI 与脚本调用对不上。
+- **description 写清「做什么 + 何时用」，不超过 1024 字**。这是各智能体用来决定是否启用的字段。中文短名和精简简介不要写进技能包。
+- **`name` 必须与目录名逐字相同**，并且是小写字母、数字、连字符。不一致时，别的智能体和文书通都会装错目录。
 - **正文 ≤8000 字符**。超了把细则拆到 `references/`，让使用时按需 `read_skill` 读。
 - **脚本禁止 shell 与联网**，禁止 `import office_agent`。这是内网离线环境。
 - **禁止直接写应用数据目录**。一切经 `install.py`，它会校验并备份。
@@ -174,7 +174,7 @@ run_skill_script
 
 1. `~/.office-agent/skills/<skill-id>/` — 已安装并启用的技能
 2. `.office-agent/work/skill-draft/<skill-id>/` — 草稿留档，下次迭代的起点
-3. `工作成果/<中文名>-<skill-id>.zip` — 仅在用户要分享时产出
+3. `工作成果/<skill-id>.zip` — 仅在用户要分享时产出，其他智能体可直接安装
 
 向用户交付时说清三件事：技能叫什么、下次用哪句话触发、去技能面板点刷新。
 

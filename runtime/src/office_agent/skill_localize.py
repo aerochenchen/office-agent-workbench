@@ -1,20 +1,18 @@
-# Translate Skill UI fields (display_name / description) via ModelGateway
-# and write them back into the installed SKILL.md frontmatter.
+# Chinese skill title and short blurb live in the app, not in SKILL.md.
+# The package stays a portable Agent Skill (name + description) for other agents.
 from __future__ import annotations
 
 import json
 import logging
 import re
-from pathlib import Path
 from typing import Any
 
-import yaml
-
-from office_agent.skills import FRONTMATTER_RE, SkillError, SkillMeta, parse_skill_md
+from office_agent.skills import SkillError, SkillMeta
 
 logger = logging.getLogger(__name__)
 
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+SUMMARY_MAX_CHARS = 40
 
 
 def has_cjk(text: str) -> bool:
@@ -22,34 +20,19 @@ def has_cjk(text: str) -> bool:
 
 
 def needs_zh_display(meta: SkillMeta) -> bool:
-    """True when UI name or description still lacks Chinese characters."""
+    """True when the app still owes this skill a Chinese name or a short blurb.
+
+    A Chinese display_name already stored in the package (bundled skills) or in
+    the app overlay is enough for the title. A non-Chinese description still
+    needs a 精简简介. The skill file itself is never the place those fields are written.
+    """
     if not has_cjk(meta.display_name):
         return True
+    if has_cjk(meta.summary):
+        return False
     if meta.description.strip() and not has_cjk(meta.description):
         return True
     return False
-
-
-def apply_zh_frontmatter(
-    skill_md: Path,
-    *,
-    display_name: str,
-    description: str | None = None,
-) -> None:
-    """Update display_name (and optionally description) in SKILL.md; keep body."""
-    text = skill_md.read_text(encoding="utf-8")
-    m = FRONTMATTER_RE.match(text)
-    if not m:
-        raise SkillError("SKILL.md missing YAML frontmatter")
-    data = yaml.safe_load(m.group(1)) or {}
-    if not isinstance(data, dict):
-        raise SkillError("SKILL.md frontmatter must be a mapping")
-    data["display_name"] = display_name.strip()
-    if description is not None:
-        data["description"] = description.strip()
-    body = m.group(2)
-    dumped = yaml.safe_dump(data, allow_unicode=True, sort_keys=False).strip()
-    skill_md.write_text(f"---\n{dumped}\n---\n{body}", encoding="utf-8")
 
 
 def _extract_json_object(content: str) -> dict[str, Any]:
@@ -70,39 +53,38 @@ def _extract_json_object(content: str) -> dict[str, Any]:
     return data
 
 
-def _skill_md_path(meta: SkillMeta) -> Path:
+def _clip_summary(text: str) -> str:
+    summary = " ".join((text or "").split())
+    if len(summary) <= SUMMARY_MAX_CHARS:
+        return summary
+    return summary[:SUMMARY_MAX_CHARS].rstrip("，。；、 ")
+
+
+def localize_installed_skill(meta: SkillMeta, gateway: Any, registry: Any) -> SkillMeta:
+    """Ask the model for a Chinese title and blurb, store them on the registry."""
     if meta.path is None:
         raise SkillError("skill path missing; cannot localize")
-    md = meta.path / "SKILL.md"
-    if not md.is_file():
-        raise SkillError(f"SKILL.md not found: {md}")
-    return md
-
-
-def localize_installed_skill(meta: SkillMeta, gateway: Any) -> SkillMeta:
-    """Call the model, write Chinese UI fields into installed SKILL.md, re-parse."""
-    md = _skill_md_path(meta)
-    want_desc = bool(meta.description.strip()) and not has_cjk(meta.description)
     want_name = not has_cjk(meta.display_name)
+    want_summary = bool(meta.description.strip()) and not has_cjk(meta.description)
 
     user_payload = {
         "id": meta.id,
         "name": meta.name,
-        "display_name": meta.display_name or None,
         "description": meta.description or None,
         "need_display_name": want_name,
-        "need_description": want_desc,
+        "need_summary": want_summary or want_name,
     }
     messages = [
         {
             "role": "system",
             "content": (
-                "你是办公软件产品文案助手。将 Skill 的界面展示字段译成简体中文。"
+                "你是办公软件产品文案助手。为已安装的 Skill 生成界面文案。"
                 "只输出一个 JSON 对象，不要 Markdown，不要解释。"
-                '格式：{"display_name":"...","description":"..."}。'
+                '{"display_name":"...","summary":"..."}。'
                 "display_name：2–12 个汉字的产品短名，不要英文 id。"
-                "description：一句中文说明，保留原意。"
-                "不要修改 id/name；若某字段 need_*=false，仍可原样返回该字段。"
+                f"summary：一句简体中文精简简介，不超过 {SUMMARY_MAX_CHARS} 字，"
+                "说明它做什么、在什么情况下用。不要复述步骤。"
+                "不要改写技能 id。这些文字只给本应用界面使用，不会写回技能包。"
             ),
         },
         {
@@ -119,7 +101,7 @@ def localize_installed_skill(meta: SkillMeta, gateway: Any) -> SkillMeta:
 
     data = _extract_json_object(content)
     display_name = str(data.get("display_name") or "").strip()
-    description = str(data.get("description") or "").strip()
+    summary = _clip_summary(str(data.get("summary") or ""))
 
     if want_name:
         if not display_name or not has_cjk(display_name):
@@ -127,25 +109,29 @@ def localize_installed_skill(meta: SkillMeta, gateway: Any) -> SkillMeta:
     else:
         display_name = meta.display_name
 
-    new_description: str | None = None
-    if want_desc:
-        if not description or not has_cjk(description):
-            raise ValueError("model did not return a Chinese description")
-        new_description = description
+    if want_summary:
+        if not summary or not has_cjk(summary):
+            raise ValueError("model did not return a Chinese summary")
+    elif summary and not has_cjk(summary):
+        summary = meta.summary
 
-    apply_zh_frontmatter(md, display_name=display_name, description=new_description)
-    updated = parse_skill_md(md.read_text(encoding="utf-8"), meta.path)
-    updated.enabled = meta.enabled
+    registry.set_ui(meta.id, display_name=display_name, summary=summary)
+    updated = registry._apply_ui(meta)
+    updated.display_name = display_name or updated.display_name
+    if summary:
+        updated.summary = summary
     return updated
 
 
-def try_localize_installed_skill(meta: SkillMeta, gateway_factory: Any, config: Any) -> SkillMeta:
+def try_localize_installed_skill(
+    meta: SkillMeta, gateway_factory: Any, config: Any, registry: Any
+) -> SkillMeta:
     """Soft-fail wrapper: on any error, return the original meta unchanged."""
     if not needs_zh_display(meta):
         return meta
     try:
         gateway = gateway_factory(config)
-        return localize_installed_skill(meta, gateway)
+        return localize_installed_skill(meta, gateway, registry)
     except Exception as e:  # noqa: BLE001 — install/list must not fail on locale
         logger.warning("skill zh localize skipped for %s: %s", meta.id, e)
         return meta

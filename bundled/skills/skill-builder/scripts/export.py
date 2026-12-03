@@ -3,10 +3,10 @@
 
 Usage:
     python export.py <skill_id> --to-draft            # 拉回草稿区改（迭代用）
-    python export.py <skill_id> --zip                 # 打成 工作成果/<中文名>-<id>.zip（分享用）
+    python export.py <skill_id> --zip                 # 打成 工作成果/<skill-id>.zip（通用 Skill 包）
     python export.py <skill_id> --zip --with-fixtures # 连自测样例一起打包
 
-同事拿到 zip 后，在技能面板点「导入技能」选该文件即可。
+同事或其他智能体拿到 zip 后，按各自的 Skill 安装方式导入即可。包内是通用 SKILL.md，不含文书通界面用的中文名。
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from skill_common import (  # noqa: E402
     COPY_IGNORE,
     DRAFT_ROOT,
+    parse_frontmatter,
     read_skill_md,
     skills_dir,
     text_files,
@@ -35,6 +36,23 @@ from skill_common import (  # noqa: E402
 OUTPUT_REL = Path("工作成果")
 SKIP_PARTS = {"__pycache__", ".git"}
 SKIP_NAMES = {".DS_Store"}
+# App-only UI field. Other agents share name + description; 文书通 keeps 中文名 locally.
+PORTABLE_DROP_KEYS = ("display_name",)
+
+
+def _portable_skill_text(text: str) -> str:
+    """Rewrite SKILL.md to the shared Agent Skill frontmatter, preserving the body."""
+    data, body = parse_frontmatter(text)
+    for key in PORTABLE_DROP_KEYS:
+        data.pop(key, None)
+    try:
+        import yaml
+    except ImportError as e:  # pragma: no cover - pyyaml ships with the Runtime
+        raise ValueError("导出技能包需要 pyyaml") from e
+    dumped = yaml.safe_dump(
+        data, allow_unicode=True, sort_keys=False, default_flow_style=False
+    ).strip()
+    return f"---\n{dumped}\n---\n{body}"
 
 
 def _check_skill_id(skill_id: str) -> None:
@@ -64,10 +82,9 @@ def to_draft(skill_id: str) -> dict[str, Any]:
 def to_zip(skill_id: str, *, with_fixtures: bool) -> dict[str, Any]:
     _check_skill_id(skill_id)
     src = skills_dir() / skill_id
-    data, _ = read_skill_md(src)
-    display = str(data.get("display_name") or skill_id).strip()
     OUTPUT_REL.mkdir(parents=True, exist_ok=True)
-    zip_path = OUTPUT_REL / f"{display}-{skill_id}.zip"
+    # ASCII id, matching the directory name inside the zip. Chinese titles stay in 文书通.
+    zip_path = OUTPUT_REL / f"{skill_id}.zip"
 
     packed: list[str] = []
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -79,8 +96,11 @@ def to_zip(skill_id: str, *, with_fixtures: bool) -> dict[str, Any]:
                 continue
             if not with_fixtures and rel.parts and rel.parts[0] == "fixtures":
                 continue
-            # Nest under the skill id so install_zip resolves a single skill root.
-            zf.write(p, arcname=(Path(skill_id) / rel).as_posix())
+            arc = (Path(skill_id) / rel).as_posix()
+            if rel.as_posix() == "SKILL.md":
+                zf.writestr(arc, _portable_skill_text(p.read_text(encoding="utf-8")))
+            else:
+                zf.write(p, arcname=arc)
             packed.append(rel.as_posix())
 
     return {
@@ -90,7 +110,8 @@ def to_zip(skill_id: str, *, with_fixtures: bool) -> dict[str, Any]:
         "size_kb": round(zip_path.stat().st_size / 1024, 1),
         "entries": len(packed),
         "files": packed,
-        "next": "同事在技能面板点「导入技能」→「zip / md 文件」选这个包即可",
+        "next": "这是通用 Skill 包：根目录名与 name 一致。文书通点「导入技能」即可；"
+        "其他支持 SKILL.md 的智能体也可直接安装。中文名和精简简介由文书通在安装时生成，不在包内。",
     }
 
 

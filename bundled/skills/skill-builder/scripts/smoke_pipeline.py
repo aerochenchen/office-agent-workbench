@@ -159,12 +159,17 @@ def main() -> int:
         if code != 0 or not zip_path.is_file():
             failures.append(f"export --zip 失败：{report}")
         else:
-            if "冒烟示例-smoke-demo" not in zip_path.name:
+            if zip_path.name != "smoke-demo.zip":
                 failures.append(f"zip 命名不符约定：{zip_path.name}")
             with zipfile.ZipFile(zip_path) as zf:
                 names = zf.namelist()
+                skill_md = zf.read("smoke-demo/SKILL.md").decode("utf-8") if "smoke-demo/SKILL.md" in names else ""
             if "smoke-demo/SKILL.md" not in names:
                 failures.append(f"zip 内未按 <id>/SKILL.md 组织：{names}")
+            if "display_name" in skill_md:
+                failures.append("导出的 SKILL.md 仍带 display_name，不是通用技能包")
+            if "description:" not in skill_md:
+                failures.append("导出的 SKILL.md 缺少 description")
 
     summary = {"ok": not failures, "failures": failures}
     print(json.dumps(summary, ensure_ascii=False, indent=2))

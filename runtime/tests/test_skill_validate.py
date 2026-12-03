@@ -40,12 +40,23 @@ def test_validate_missing_required_fields(tmp_path: Path):
     skill = _write_skill(
         tmp_path / "bad-skill",
         name="bad-skill",
-        description="有描述",
         tier="light",
     )
     result = validate_skill_dir(skill)
     assert result["ok"] is False
-    assert any("version" in e for e in result["errors"])
+    assert any("description" in e for e in result["errors"])
+
+
+def test_validate_standard_package_without_app_fields(tmp_path: Path):
+    skill = _write_skill(
+        tmp_path / "pdf",
+        name="pdf",
+        description="Extract text from PDF files when the user mentions PDFs.",
+    )
+    result = validate_skill_dir(skill)
+    assert result["ok"] is True
+    assert result["errors"] == []
+    assert not any("display_name" in w for w in result["warnings"])
 
 
 def test_validate_bad_tier_and_permissions(tmp_path: Path):
@@ -76,7 +87,7 @@ def test_validate_unsafe_name(tmp_path: Path):
 
 
 def test_validate_long_description_is_warning(tmp_path: Path):
-    long_desc = "x" * 61
+    long_desc = "x" * 1025
     skill = _write_skill(
         tmp_path / "long-desc",
         name="long-desc",
@@ -90,17 +101,15 @@ def test_validate_long_description_is_warning(tmp_path: Path):
     assert any("description" in w for w in result["warnings"])
 
 
-def test_validate_missing_display_name_warning(tmp_path: Path):
+def test_validate_missing_display_name_is_ok(tmp_path: Path):
     skill = _write_skill(
         tmp_path / "no-display",
         name="no-display",
         description="d",
-        version="0.0.1",
-        tier="light",
     )
     result = validate_skill_dir(skill)
     assert result["ok"] is True
-    assert any("display_name" in w for w in result["warnings"])
+    assert not any("display_name" in w for w in result["warnings"])
 
 
 def test_validate_script_syntax_and_forbidden_import(tmp_path: Path):
@@ -227,22 +236,20 @@ def test_validate_ignores_temp_extract_dirname(tmp_path: Path):
     assert result["errors"] == []
 
 
-def test_propose_auto_fixes_fills_version_tier_display_name():
+def test_propose_auto_fixes_leaves_portable_frontmatter():
     from office_agent.skill_validate import enrich_validation_with_autofix, propose_auto_fixes
 
     text = "---\nname: loose\ndescription: 外来包\n---\n\n# body\n"
     fixed, fixes = propose_auto_fixes(text, "loose")
-    assert any("version=0.1.0" in f for f in fixes)
-    assert any("tier=light" in f for f in fixes)
-    assert any("display_name=loose" in f for f in fixes)
-    after = validate_skill_text(fixed, "loose")
-    assert after["ok"] is True
+    assert fixes == []
+    assert fixed == text
+    assert validate_skill_text(text, "loose")["ok"] is True
 
     original = validate_skill_text(text, "loose")
     enriched = enrich_validation_with_autofix(original, text=text, skill_id="loose")
-    assert enriched["ok"] is False
+    assert enriched["ok"] is True
     assert enriched["can_install_with_fixes"] is True
-    assert enriched["auto_fixes"]
+    assert enriched["auto_fixes"] == []
 
 
 def test_propose_auto_fixes_skips_when_hard_errors_remain(tmp_path: Path):
@@ -252,17 +259,16 @@ def test_propose_auto_fixes_skips_when_hard_errors_remain(tmp_path: Path):
         tmp_path / "net-skill",
         name="net-skill",
         description="d",
-        # missing version/tier → fixable, but scripts block install
     )
     scripts = skill / "scripts"
     scripts.mkdir()
     (scripts / "net.py").write_text("import requests\n", encoding="utf-8")
     text = (skill / "SKILL.md").read_text(encoding="utf-8")
     _, fixes = propose_auto_fixes(text, skill.name)
-    assert fixes  # still proposes FM fills
+    assert fixes == []
     original = validate_skill_dir(skill)
     enriched = enrich_validation_with_autofix(
         original, text=text, skill_id=skill.name, skill_dir=skill
     )
     assert enriched["can_install_with_fixes"] is False
-    assert any("requests" in e for e in enriched["validation_after_fixes"]["errors"])
+    assert any("requests" in e for e in enriched["errors"])

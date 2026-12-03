@@ -45,6 +45,7 @@ function SkillManagerRow({
   onRestore: (skill: SkillMeta) => void;
 }) {
   const title = skill.display_name || skill.name;
+  const blurb = (skill.summary || skill.description || "").trim();
   const bundled = isBundledSkill(skill);
   const uninstallable = canUninstallSkill(skill);
 
@@ -53,7 +54,9 @@ function SkillManagerRow({
       <div className="skill-card-main">
         <div className="skill-card-head">
           <h3 className="skill-card-title">{title}</h3>
-          {skill.version ? <span className="skill-card-version">v{skill.version}</span> : null}
+          {skill.version && skill.version !== "0.0.0" ? (
+            <span className="skill-card-version">v{skill.version}</span>
+          ) : null}
           {bundled ? (
             <span className="skill-card-meta skill-card-meta--bundled" title="应用预置技能，不可卸载或导出">
               预置
@@ -73,9 +76,9 @@ function SkillManagerRow({
             </span>
           ) : null}
         </div>
-        {skill.description ? (
-          <p className="skill-card-desc" title={skill.description}>
-            {shortDesc(skill.description)}
+        {blurb ? (
+          <p className="skill-card-desc" title={skill.description || blurb}>
+            {shortDesc(blurb)}
           </p>
         ) : (
           <p className="skill-card-desc skill-card-desc--empty">暂无简介</p>
@@ -370,7 +373,7 @@ export default function SkillManager({
 
           <div className="flat-page-note">
             <p>
-              技能是本机专项方法包，可启停与导入。此处管理智能体工作的专项方法是否启用。详情以技能包说明为准。
+              技能按通用格式安装和导出，可以和其他智能体互通。中文名称和精简简介由文书通在安装时生成，不写进技能包。
             </p>
           </div>
         </div>
@@ -400,7 +403,9 @@ export default function SkillManager({
               </div>
               <p className="skill-preview-card-desc">{preview.skill.description || "暂无简介"}</p>
               <div className="skill-preview-card-meta">
-                <span>v{preview.skill.version}</span>
+                {preview.skill.version && preview.skill.version !== "0.0.0" ? (
+                  <span>v{preview.skill.version}</span>
+                ) : null}
                 <span>{preview.skill.tier === "heavy" ? "增强" : "标准"}</span>
                 {preview.skill.tier === "heavy" && preview.skill.min_ram_gb ? (
                   <span>建议 ≥ {preview.skill.min_ram_gb}GB 内存</span>
@@ -471,7 +476,7 @@ export default function SkillManager({
                   : "技能包存在无法自动修补的问题，请按错误修正后重新导入。"
                 : preview.validation.warnings.length > 0
                   ? "可以导入；下列为推荐规范提示，不影响安装。"
-                  : "将安装到本机技能区。可选择「安装并启用」，或仅安装稍后启用。"}
+                  : "将安装到本机。技能包保持通用格式，可与其他智能体互通；中文名称和精简简介由文书通在安装后生成。"}
             </p>
             <div className="skill-preview-actions">
               <button

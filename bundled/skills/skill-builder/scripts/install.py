@@ -39,6 +39,11 @@ def _set_enabled(skill_id: str, enabled: bool) -> None:
         except (json.JSONDecodeError, OSError):
             state = {"enabled": {}}
     state.setdefault("enabled", {})[skill_id] = enabled
+    # Chinese title and blurb belong to the app. Drop a stale overlay so the
+    # next refresh can rebuild them from this package without touching SKILL.md.
+    ui = state.get("ui")
+    if isinstance(ui, dict) and skill_id in ui:
+        del ui[skill_id]
     state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 

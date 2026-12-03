@@ -12,6 +12,8 @@ export interface SkillMeta {
   name: string;
   display_name?: string;
   description: string;
+  /** 文书通生成的一句中文简介，不写进技能包。 */
+  summary?: string;
   version: string;
   tier: SkillTier;
   min_ram_gb: number | null;
@@ -28,6 +30,7 @@ export interface SkillInspect {
   name: string;
   display_name?: string;
   description: string;
+  summary?: string;
   version: string;
   tier: SkillTier;
   min_ram_gb: number | null;
@@ -59,7 +62,7 @@ export interface SkillValidation {
 export interface SkillInspectResult {
   skill: SkillInspect;
   validation: SkillValidation;
-  /** Inferable frontmatter fills (version/tier/display_name). */
+  /** Portable packages no longer need inferred version/tier/display_name fills. */
   auto_fixes?: string[];
   /** True when applying auto_fixes would make the package installable. */
   can_install_with_fixes?: boolean;

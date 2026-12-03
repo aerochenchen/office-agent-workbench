@@ -174,46 +174,45 @@ def test_install_zip_via_api(client: TestClient, tmp_path: Path):
 
 
 def test_install_rejects_invalid_package_with_validation(client: TestClient, tmp_path: Path):
-    src = tmp_path / "pkg" / "no-version"
+    src = tmp_path / "pkg" / "no-desc"
     src.mkdir(parents=True)
     (src / "SKILL.md").write_text(
-        "---\nname: no-version\ndescription: d\ntier: light\n---\n\n#\n",
+        "---\nname: no-desc\nversion: 0.1.0\ntier: light\n---\n\n#\n",
         encoding="utf-8",
     )
     preview = client.post("/skills/inspect", json={"path": str(src)})
     assert preview.status_code == 200
     body = preview.json()
     assert body["validation"]["ok"] is False
-    assert any("version" in e for e in body["validation"]["errors"])
-    assert body["can_install_with_fixes"] is True
-    assert any("version=0.1.0" in f for f in body["auto_fixes"])
+    assert any("description" in e for e in body["validation"]["errors"])
+    assert body["can_install_with_fixes"] is False
 
     r = client.post("/skills/install", json={"path": str(src)})
     assert r.status_code == 400
     detail = r.json()["detail"]
     assert isinstance(detail, dict)
-    assert any("version" in e for e in detail["errors"])
+    assert any("description" in e for e in detail["errors"])
     assert detail["validation"]["ok"] is False
 
 
-def test_install_with_apply_fixes_fills_missing_fields(client: TestClient, tmp_path: Path):
+def test_install_standard_package_keeps_skill_file(client: TestClient, tmp_path: Path):
     src = tmp_path / "pkg" / "loose-pack"
     src.mkdir(parents=True)
     (src / "SKILL.md").write_text(
         "---\nname: loose-pack\ndescription: 外来包\n---\n\n# body\n",
         encoding="utf-8",
     )
-    r = client.post(
-        "/skills/install",
-        json={"path": str(src), "enabled": True, "apply_fixes": True},
-    )
+    r = client.post("/skills/install", json={"path": str(src), "enabled": True})
     assert r.status_code == 200
     skill = r.json()["skill"]
     assert skill["id"] == "loose-pack"
-    assert skill["version"] == "0.1.0"
+    assert skill["version"] == "0.0.0"
     assert skill["tier"] == "light"
     assert skill["display_name"] == "loose-pack"
-    # Source file on disk stays untouched.
+    installed = tmp_path / "skills" / "loose-pack" / "SKILL.md"
+    text = installed.read_text(encoding="utf-8")
+    assert "display_name" not in text
+    assert "description: 外来包" in text
     original = (src / "SKILL.md").read_text(encoding="utf-8")
     assert "version:" not in original
 

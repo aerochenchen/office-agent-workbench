@@ -8,6 +8,7 @@ and the registry picks the new skill up without a restart.
 from __future__ import annotations
 
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -86,7 +87,8 @@ def test_read_skill_loads_workflow_and_templates(seeded):
         "read_skill", {"skill_id": "skill-builder", "file": "templates/SKILL.md.tmpl"}
     )
     assert template["ok"] is True
-    assert "display_name" in template["content"]
+    assert "name: {{skill_id}}" in template["content"]
+    assert "display_name" not in template["content"]
 
 
 def test_author_validate_install_and_load_new_skill(seeded):
@@ -96,7 +98,7 @@ def test_author_validate_install_and_load_new_skill(seeded):
         "workspace_write", {"path": f"{DRAFT_DIR}/SKILL.md", "content": DRAFT_SKILL_MD}
     )
     assert written["ok"] is True
-    assert written["path"] == f"{DRAFT_DIR}/SKILL.md"
+    assert Path(written["path"]) == Path(DRAFT_DIR) / "SKILL.md"
 
     checked = tools.execute(
         "run_skill_script",
@@ -148,7 +150,7 @@ def test_validate_rejects_broken_draft(seeded):
     joined = " ".join(report["errors"])
     assert "目录名" in joined
     assert "不一致" in joined
-    assert "display_name" in joined
+    assert "semver" in joined
 
 
 def test_export_zip_lands_in_output(seeded):
@@ -164,5 +166,11 @@ def test_export_zip_lands_in_output(seeded):
     )
     assert exported["ok"] is True, exported["stderr"]
     payload = json.loads(exported["stdout"])
-    assert payload["zip"] == "工作成果/端到端示例-e2e-demo.zip"
-    assert (tools.workspace.root / payload["zip"]).is_file()
+    assert payload["zip"] == "工作成果/e2e-demo.zip"
+    zip_path = tools.workspace.root / payload["zip"]
+    assert zip_path.is_file()
+    with zipfile.ZipFile(zip_path) as zf:
+        exported = zf.read("e2e-demo/SKILL.md").decode("utf-8")
+    assert "display_name" not in exported
+    assert "name: e2e-demo" in exported
+    assert "端到端测试用的示例技能" in exported

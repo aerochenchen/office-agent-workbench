@@ -17,8 +17,11 @@ SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 
 ALLOWED_TIERS = frozenset({"light", "heavy"})
 ALLOWED_PERMISSIONS = frozenset({"workspace_read", "workspace_write", "run_python"})
-REQUIRED_FIELDS = ("name", "description", "version", "tier")
-MAX_DESCRIPTION_CHARS = 60
+# Agent Skills: only name + description are required. version/tier/permissions are
+# optional 文书通 extensions and must not block packages from other agents.
+REQUIRED_FIELDS = ("name", "description")
+MAX_DESCRIPTION_CHARS = 1024
+STANDARD_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 # Capability allowlist. Anything else is rejected, including network and process modules.
 # openpyxl is the runtime Excel library. pymupdf / win32com stay off this list:
 # they are not shipped, and Excel COM cannot run inside the script sandbox.
@@ -79,7 +82,6 @@ FORBIDDEN_IMPORT_ROOTS = frozenset({
     "urllib",
     "winreg",
 })
-EXPECTED_SECTION_KEYWORDS = ("何时", "步数预算")
 
 
 def _empty_result() -> dict[str, Any]:
@@ -117,9 +119,6 @@ def _check_frontmatter(
         if not str(data.get(field) or "").strip():
             errors.append(f"frontmatter missing required field: {field}")
 
-    if not str(data.get("display_name") or "").strip():
-        warnings.append("frontmatter missing display_name")
-
     if not _is_safe_id(skill_id):
         errors.append(
             f"skill id {skill_id!r} is unsafe (no path separators / '..'; "
@@ -131,6 +130,11 @@ def _check_frontmatter(
         errors.append(
             f"name={name!r} is unsafe (no path separators / '..'; "
             "use letters, digits, '_' or '-')"
+        )
+    elif name and (len(name) > 64 or not STANDARD_NAME_RE.match(name)):
+        warnings.append(
+            "name is not a portable skill id (lowercase letters, digits, hyphens, 1–64). "
+            "Other agents may refuse to install it."
         )
 
     tier = str(data.get("tier") or "").strip()
@@ -161,11 +165,9 @@ def _check_frontmatter(
 
 
 def _check_body(body: str) -> list[str]:
-    warnings: list[str] = []
-    for keyword in EXPECTED_SECTION_KEYWORDS:
-        if keyword not in body:
-            warnings.append(f"body missing optional section keyword: {keyword}")
-    return warnings
+    """Install gate stays format-only. Section layout is an authoring hint, not a portable requirement."""
+    del body
+    return []
 
 
 def _import_error(root: str, name: str) -> str | None:
@@ -266,38 +268,14 @@ def validate_skill_text(text: str, skill_id: str) -> dict[str, Any]:
 
 
 def propose_auto_fixes(text: str, skill_id: str) -> tuple[str, list[str]]:
-    """Fill a few missing frontmatter fields. Returns (new_text, human-readable fixes).
+    """Return (text, fixes). Portable skills are not rewritten to add 文书通 fields.
 
-    Only patches safe, inferable gaps: version, tier, display_name.
-    Does not touch name/description/permissions/scripts.
+    name and description are required and cannot be invented. version, tier, and
+    the Chinese display name stay out of the package: the app stores 中文名 and
+    精简简介 beside the skill, and other agents keep the original SKILL.md.
     """
-    try:
-        data, body = _parse_frontmatter(text)
-    except ValueError:
-        return text, []
-
-    fixes: list[str] = []
-    if not str(data.get("version") or "").strip():
-        data["version"] = "0.1.0"
-        fixes.append("补全 version=0.1.0")
-    if not str(data.get("tier") or "").strip():
-        data["tier"] = "light"
-        fixes.append("补全 tier=light")
-    if not str(data.get("display_name") or "").strip():
-        name = str(data.get("name") or skill_id).strip() or skill_id
-        data["display_name"] = name
-        fixes.append(f"补全 display_name={name}")
-
-    if not fixes:
-        return text, []
-
-    dumped = yaml.safe_dump(
-        data,
-        allow_unicode=True,
-        sort_keys=False,
-        default_flow_style=False,
-    )
-    return f"---\n{dumped}---\n{body}", fixes
+    del skill_id
+    return text, []
 
 
 def _validation_after_frontmatter_fix(

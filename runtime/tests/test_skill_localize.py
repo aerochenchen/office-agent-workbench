@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -10,7 +11,6 @@ from office_agent.app import ProcessState, create_app
 from office_agent.config import AppConfig
 from office_agent.session_store import SessionStore
 from office_agent.skill_localize import (
-    apply_zh_frontmatter,
     has_cjk,
     needs_zh_display,
     try_localize_installed_skill,
@@ -58,47 +58,42 @@ def test_needs_zh_display_true_when_english_only():
     assert has_cjk(meta.description) is False
 
 
-def test_apply_zh_frontmatter_preserves_body(tmp_path: Path):
-    md = tmp_path / "SKILL.md"
-    md.write_text(
-        "---\nname: demo-skill\ndescription: formats docs\ntier: light\n---\n\n# Keep Body\n",
-        encoding="utf-8",
+def test_needs_zh_display_true_when_description_is_english():
+    meta = SkillMeta(
+        id="demo-skill",
+        name="demo-skill",
+        description="formats documents",
+        display_name="演示技能",
     )
-    apply_zh_frontmatter(md, display_name="演示技能", description="格式化文档")
-    text = md.read_text(encoding="utf-8")
-    assert "display_name: 演示技能" in text
-    assert "description: 格式化文档" in text
-    assert "# Keep Body" in text
-    meta = parse_skill_md(text, tmp_path)
-    assert meta.display_name == "演示技能"
-    assert meta.description == "格式化文档"
-    assert "Keep Body" in meta.body
+    assert needs_zh_display(meta) is True
 
 
-def test_try_localize_writes_display_name(tmp_path: Path, monkeypatch):
+def test_try_localize_stores_ui_without_rewriting_skill(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("OFFICE_AGENT_DATA", str(tmp_path))
     skill = tmp_path / "skills" / "demo-skill"
     skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text(
-        "---\nname: demo-skill\ndescription: formats documents\ntier: light\n---\n\n# Body\n",
-        encoding="utf-8",
-    )
+    original = "---\nname: demo-skill\ndescription: formats documents\n---\n\n# Body\n"
+    (skill / "SKILL.md").write_text(original, encoding="utf-8")
     meta = parse_skill_md((skill / "SKILL.md").read_text(encoding="utf-8"), skill)
+    registry = SkillRegistry()
     gw = RecordingGateway(
-        content='{"display_name":"演示技能","description":"格式化文档"}'
+        content='{"display_name":"演示技能","summary":"把文档整理成统一格式"}'
     )
     updated = try_localize_installed_skill(meta, lambda _cfg: gw, AppConfig(
         api_base="http://127.0.0.1:8000/v1",
         api_key="k",
         model="m",
         allowed_hosts=["127.0.0.1"],
-    ))
+    ), registry)
     assert gw.calls == 1
     assert updated.display_name == "演示技能"
-    assert updated.description == "格式化文档"
-    disk = (skill / "SKILL.md").read_text(encoding="utf-8")
-    assert "display_name: 演示技能" in disk
-    assert "# Body" in disk
+    assert updated.summary == "把文档整理成统一格式"
+    assert (skill / "SKILL.md").read_text(encoding="utf-8") == original
+    state = json.loads((tmp_path / "skills_state.json").read_text(encoding="utf-8"))
+    assert state["ui"]["demo-skill"]["display_name"] == "演示技能"
+    scanned = {m.id: m for m in SkillRegistry().scan()}
+    assert scanned["demo-skill"].display_name == "演示技能"
+    assert scanned["demo-skill"].summary == "把文档整理成统一格式"
 
 
 def test_try_localize_soft_fails(tmp_path: Path, monkeypatch):
@@ -116,7 +111,7 @@ def test_try_localize_soft_fails(tmp_path: Path, monkeypatch):
         api_key="k",
         model="m",
         allowed_hosts=["127.0.0.1"],
-    ))
+    ), SkillRegistry())
     assert updated.display_name == ""
     assert updated.description == "formats documents"
 
@@ -124,7 +119,7 @@ def test_try_localize_soft_fails(tmp_path: Path, monkeypatch):
 def test_install_localizes_via_api(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("OFFICE_AGENT_DATA", str(tmp_path))
     gw = RecordingGateway(
-        content='{"display_name":"我的技能","description":"安装测试说明"}'
+        content='{"display_name":"我的技能","summary":"安装后用来核对中文简介"}'
     )
     state = ProcessState(
         config=AppConfig(
@@ -149,10 +144,15 @@ def test_install_localizes_via_api(tmp_path: Path, monkeypatch):
     assert r.status_code == 200
     skill = r.json()["skill"]
     assert skill["display_name"] == "我的技能"
-    assert skill["description"] == "安装测试说明"
+    assert skill["summary"] == "安装后用来核对中文简介"
+    assert skill["description"] == "install test"
     assert gw.calls == 1
     installed = tmp_path / "skills" / "my-skill" / "SKILL.md"
-    assert "display_name: 我的技能" in installed.read_text(encoding="utf-8")
+    text = installed.read_text(encoding="utf-8")
+    assert "display_name" not in text
+    assert "description: install test" in text
+    state = json.loads((tmp_path / "skills_state.json").read_text(encoding="utf-8"))
+    assert state["ui"]["my-skill"]["display_name"] == "我的技能"
 
 
 def test_install_succeeds_when_localize_fails(tmp_path: Path, monkeypatch):
